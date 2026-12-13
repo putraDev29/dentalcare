@@ -399,29 +399,9 @@ class EncounterController extends Controller
         $items = [];
         $subtotal = 0;
 
-        // 1. Tindakan Medis Dental (Procedures)
+        // 1. Tindakan Medis Dental (Procedures) - hanya dari daftar procedures kunjungan ini
+        // (odontogram bersifat kumulatif lintas kunjungan sehingga tidak boleh dipanen ulang menjadi tagihan)
         $procedures = is_array($encounter->procedures) ? $encounter->procedures : [];
-        if (!empty($encounter->odontogram['teeth']) && is_array($encounter->odontogram['teeth'])) {
-            foreach ($encounter->odontogram['teeth'] as $toothNum => $tRecord) {
-                if (!empty($tRecord['procedure']) || (!empty($tRecord['procedureCost']) && $tRecord['procedureCost'] > 0)) {
-                    $already = false;
-                    foreach ($procedures as $p) {
-                        if (str_contains($p['name'] ?? '', "#{$toothNum}")) {
-                            $already = true;
-                            break;
-                        }
-                    }
-                    if (!$already) {
-                        $procedures[] = [
-                            'name' => $tRecord['procedure'] ?? "Tindakan Gigi #{$toothNum}",
-                            'toothNumber' => $toothNum,
-                            'cost' => (float) ($tRecord['procedureCost'] ?? 0),
-                            'price' => (float) ($tRecord['procedureCost'] ?? 0),
-                        ];
-                    }
-                }
-            }
-        }
         foreach ($procedures as $proc) {
             $cost = (float) ($proc['cost'] ?? ($proc['price'] ?? ($proc['unitPrice'] ?? 350000)));
             $items[] = [

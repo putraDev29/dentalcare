@@ -447,6 +447,22 @@ export default function DentalEncounterWorkspacePage() {
             }
           }
 
+          // Strip procedure & procedureCost from historical odontogram teeth so previous paid actions are not re-billed
+          if (historicalOdonto?.teeth) {
+            const sanitizedTeeth: OdontogramData["teeth"] = {};
+            Object.entries(historicalOdonto.teeth).forEach(([tNum, tRec]) => {
+              sanitizedTeeth[Number(tNum)] = {
+                ...tRec,
+                procedure: "",
+                procedureCost: 0,
+              };
+            });
+            historicalOdonto = {
+              ...historicalOdonto,
+              teeth: sanitizedTeeth,
+            };
+          }
+
           if (loadedEnc) {
             // Populate clinical data from existing encounter
             if (loadedEnc.anamnesis?.chiefComplaint) setChiefComplaint(loadedEnc.anamnesis.chiefComplaint);

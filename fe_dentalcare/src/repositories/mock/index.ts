@@ -586,30 +586,13 @@ export class MockEncounterRepository implements IEncounterRepository {
 
   private syncInvoiceForEncounter(state: any, enc: Encounter) {
     state.invoices = state.invoices || [];
-    const invIdx = state.invoices.findIndex((i: any) => i.encounterId === enc.id || (enc.patientId && i.patientId === enc.patientId && i.status !== "paid"));
+    const invIdx = state.invoices.findIndex((i: any) => i.encounterId === enc.id);
     
     const invoiceItems: any[] = [];
 
     const proceduresToBill: any[] = [];
     if (enc.procedures && Array.isArray(enc.procedures)) {
       proceduresToBill.push(...enc.procedures);
-    }
-    // Also harvest any teeth with procedure/procedureCost from odontogram if not already listed
-    if (enc.odontogram?.teeth) {
-      Object.entries(enc.odontogram.teeth).forEach(([tNum, tRecord]: [string, any]) => {
-        if (tRecord && (tRecord.procedure || (tRecord.procedureCost !== undefined && tRecord.procedureCost > 0))) {
-          const already = proceduresToBill.some((p: any) => p.name?.includes(`#${tNum}`));
-          if (!already) {
-            proceduresToBill.push({
-              id: `EP-ODON-${tNum}`,
-              name: tRecord.procedure || `Tindakan Gigi #${tNum}`,
-              code: "DENT",
-              price: Number(tRecord.procedureCost) || 0,
-              quantity: 1,
-            });
-          }
-        }
-      });
     }
 
     proceduresToBill.forEach((proc: any, pIdx: number) => {
