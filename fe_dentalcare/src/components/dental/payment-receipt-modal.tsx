@@ -33,7 +33,9 @@ import { generateInvoicePdf } from "@/lib/pdf/invoice-pdf";
 import { appConfig } from "@/config/app-config";
 import { apiClient } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
+import { EncounterService } from "@/services";
 import { toast } from "sonner";
+import { useAuthStore } from "@/features/auth/auth-store";
 
 interface PaymentReceiptModalProps {
   open: boolean;
@@ -46,6 +48,7 @@ export function PaymentReceiptModal({
   onOpenChange,
   invoice,
 }: PaymentReceiptModalProps) {
+  const currentUser = useAuthStore((s) => s.currentUser);
   const [patientData, setPatientData] = React.useState<Patient | null>(null);
   const [loadingPatient, setLoadingPatient] = React.useState(false);
 
@@ -53,6 +56,9 @@ export function PaymentReceiptModal({
   const [recipientType, setRecipientType] = React.useState<"patient" | "emergency" | "custom">("patient");
   const [customPhone, setCustomPhone] = React.useState("");
   const [customNote, setCustomNote] = React.useState("");
+  const [waMessage, setWaMessage] = React.useState("");
+  const [isWaMessageEdited, setIsWaMessageEdited] = React.useState(false);
+  const [fetchedControlDate, setFetchedControlDate] = React.useState<string | null>(null);
 
   // Gateway status
   const [gatewayStatus, setGatewayStatus] = React.useState<any>(null);
@@ -94,7 +100,39 @@ export function PaymentReceiptModal({
     }
   }, [open]);
 
+  // Fetch encounter nextControlDate if not already attached on invoice
+  React.useEffect(() => {
+    setFetchedControlDate(null);
+    if (open && invoice?.encounterId && !invoice.nextControlDate) {
+      EncounterService.getEncounterById(invoice.encounterId)
+        .then((enc) => {
+          if (enc?.nextControlDate) {
+            setFetchedControlDate(enc.nextControlDate);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [open, invoice?.encounterId, invoice?.nextControlDate]);
+
+  const buildMsgRef = React.useRef<() => string>(() => "");
+
+  // Reset edit state when invoice or modal open state changes
+  React.useEffect(() => {
+    if (open) {
+      setIsWaMessageEdited(false);
+    }
+  }, [open, invoice?.id]);
+
+  // Sync editable WhatsApp message with template unless user manually edited it
+  React.useEffect(() => {
+    if (open && invoice && !isWaMessageEdited) {
+      setWaMessage(buildMsgRef.current());
+    }
+  }, [open, invoice, customNote, patientData, fetchedControlDate, isWaMessageEdited]);
+
   if (!invoice) return null;
+
+  const resolvedControlDate = invoice.nextControlDate || fetchedControlDate || null;
 
   // Resolve patient contact numbers
   const patientPhone = invoice.patientPhone || patientData?.phone || "";
@@ -145,7 +183,7 @@ export function PaymentReceiptModal({
     }
   })();
 
-  const cashierName = latestTransaction?.cashierName || "Kasir Dental Care";
+  const cashierName = latestTransaction?.cashierName || currentUser?.name || "Kasir Dental Care";
   const transactionTime = latestTransaction?.paidAt
     ? new Date(latestTransaction.paidAt).toLocaleTimeString("id-ID", {
         hour: "2-digit",
@@ -169,14 +207,24 @@ export function PaymentReceiptModal({
       )
       .join("\n");
 
-    const notePart = customNote.trim()
-      ? `\n💬 *Catatan Khusus:*\n${customNote.trim()}\n─────────────────────────\n`
+    const trxNote = (latestTransaction?.notes || "").trim();
+    const extraNote = customNote.trim();
+    const combinedNote = [trxNote, extraNote].filter(Boolean).join(" | ");
+    const notePart = combinedNote
+      ? `\n💬 *Catatan:*\n${combinedNote}\n─────────────────────────\n`
       : "";
 
     const insurancePart =
       invoice.insuranceCoverage > 0
         ? `Tanggungan Asuransi: -Rp ${invoice.insuranceCoverage.toLocaleString("id-ID")}\n`
         : "";
+    const discountPart =
+      invoice.discount > 0
+        ? `Diskon Klinik: -Rp ${invoice.discount.toLocaleString("id-ID")}\n`
+        : "";
+    const controlDatePart = resolvedControlDate
+      ? `\n📆 *Jadwal Kontrol Selanjutnya:* ${formatDate(resolvedControlDate)}\n`
+      : "";
 
     const tenderedVal = latestTransaction?.tenderedAmount || invoice.tenderedAmount;
     const changeVal = latestTransaction?.changeAmount ?? invoice.changeAmount;
@@ -226,13 +274,21 @@ ${itemsList}
 
 ─────────────────────────
 Subtotal Layanan: Rp ${invoice.subtotal.toLocaleString("id-ID")}
-${insurancePart}${paymentSummaryPart}
-─────────────────────────${notePart}
+${insurancePart}${discountPart}${paymentSummaryPart}
+─────────────────────────${controlDatePart}${notePart}
 Terima kasih telah mempercayakan perawatan kesehatan gigi Anda kepada *OKAY Dental Therapist*.
 Semoga lekas sembuh dan senyum sehat selalu! 🙏🦷
 
 _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
   };
+  buildMsgRef.current = buildWhatsAppMessage;
+
+  const receiptNote = [
+    (latestTransaction?.notes || "").trim(),
+    customNote.trim(),
+  ]
+    .filter(Boolean)
+    .join(" | ");
 
   // 1. Direct Click-to-Chat (wa.me) dengan unduhan PDF otomatis
   const handleSendViaWhatsAppWeb = () => {
@@ -253,11 +309,13 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
         cashierName,
         paymentMethod: paymentMethodLabel,
         clinicName: "OKAY DENTAL THERAPIST",
+        notes: receiptNote,
+        nextControlDate: resolvedControlDate,
       });
       pdf.download();
     } catch (e) {}
 
-    const msg = encodeURIComponent(buildWhatsAppMessage());
+    const msg = encodeURIComponent(waMessage || buildWhatsAppMessage());
     const url = `https://wa.me/${clean}?text=${msg}`;
     window.open(url, "_blank", "noopener,noreferrer");
     toast.success(`Berkas PDF diunduh & WhatsApp terbuka untuk dikirim ke ${getRecipientLabel()}!`);
@@ -283,10 +341,12 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
         cashierName,
         paymentMethod: paymentMethodLabel,
         clinicName: "OKAY DENTAL THERAPIST",
+        notes: receiptNote,
+        nextControlDate: resolvedControlDate,
       });
       const pdfBase64 = pdf.getBase64();
 
-      const caption = `Halo Kak *${invoice.patientName}*,\n\nTerlampir berkas *PDF Bukti Pembayaran (Invoice)* resmi dari *OKAY Dental Therapist* untuk transaksi No. *${invoice.invoiceNumber}* sebesar *${formatCurrency(invoice.totalAmount)}* (LUNAS).\n\nTerima kasih atas kepercayaannya. Semoga lekas sembuh & senyum sehat selalu! 🙏🦷`;
+      const caption = waMessage.trim() || `Halo Kak *${invoice.patientName}*,\n\nTerlampir berkas *PDF Bukti Pembayaran (Invoice)* resmi dari *OKAY Dental Therapist* untuk transaksi No. *${invoice.invoiceNumber}* sebesar *${formatCurrency(invoice.totalAmount)}* (LUNAS).\n\nTerima kasih atas kepercayaannya. Semoga lekas sembuh & senyum sehat selalu! 🙏🦷`;
 
       // 2. Kirim berkas PDF via endpoint /whatsapp/send-file
       const res = await fetch(`${appConfig.apiUrl}/whatsapp/send-file`, {
@@ -320,7 +380,7 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
   // 3. Copy Nota Text to Clipboard
   const handleCopyText = async () => {
     try {
-      await navigator.clipboard.writeText(buildWhatsAppMessage());
+      await navigator.clipboard.writeText(waMessage || buildWhatsAppMessage());
       setCopied(true);
       toast.success("Teks nota pembayaran berhasil disalin ke clipboard!");
       setTimeout(() => setCopied(false), 2500);
@@ -336,6 +396,8 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
         cashierName,
         paymentMethod: paymentMethodLabel,
         clinicName: "OKAY DENTAL THERAPIST",
+        notes: receiptNote,
+        nextControlDate: resolvedControlDate,
       });
       pdf.download();
       toast.success("Berkas PDF Nota pembayaran berhasil diunduh!");
@@ -482,6 +544,19 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
                   </div>
                 </div>
 
+                {/* Optional Custom Note for Receipt & PDF */}
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Catatan pada Nota (Opsional):
+                  </label>
+                  <Input
+                    value={customNote}
+                    onChange={(e) => setCustomNote(e.target.value)}
+                    placeholder="Contoh: Jadwal kontrol lepas jahitan tanggal 21 Oktober 2026..."
+                    className="text-xs h-8"
+                  />
+                </div>
+
                 {/* Printable Receipt Card - Optimized for 58mm Thermal Printer */}
                 <div className="flex justify-center">
                   <div
@@ -596,12 +671,12 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
                           <span className="font-mono">- {formatCurrency(invoice.insuranceCoverage)}</span>
                         </div>
                       )}
-                      {invoice.discount > 0 && (
-                        <div className="flex justify-between text-emerald-600">
-                          <span>Diskon Klinik:</span>
-                          <span className="font-mono">- {formatCurrency(invoice.discount)}</span>
-                        </div>
-                      )}
+                      <div className={`flex justify-between ${invoice.discount > 0 ? "text-emerald-600" : "text-slate-500"}`}>
+                        <span>Diskon Klinik:</span>
+                        <span className="font-mono">
+                          {invoice.discount > 0 ? `- ${formatCurrency(invoice.discount)}` : "Rp 0"}
+                        </span>
+                      </div>
                       <div className="flex justify-between font-black text-xs pt-1 border-t border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white">
                         <span>TOTAL TAGIHAN:</span>
                         <span className="font-mono text-sky-700 dark:text-sky-400">
@@ -671,6 +746,30 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
                         );
                       })()}
                     </div>
+
+                    {/* Next Control Date on Thermal Receipt */}
+                    {resolvedControlDate && (
+                      <div className="py-1.5 border-b border-dashed border-slate-400 dark:border-slate-700 text-[10px] text-center">
+                        <div className="font-bold text-sky-700 dark:text-sky-400">
+                          Jadwal Kontrol Selanjutnya:
+                        </div>
+                        <div className="font-bold text-slate-900 dark:text-white">
+                          {formatDate(resolvedControlDate)}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Notes on Thermal Receipt */}
+                    {receiptNote && (
+                      <div className="py-1.5 border-b border-dashed border-slate-400 dark:border-slate-700 text-[10px] space-y-0.5">
+                        <div className="font-bold text-slate-700 dark:text-slate-300">
+                          Catatan:
+                        </div>
+                        <div className="text-slate-800 dark:text-slate-200 break-words whitespace-pre-wrap">
+                          {receiptNote}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Footer / Thank you */}
                     <div className="text-center pt-2 space-y-0.5 text-[9.5px] text-slate-500">
@@ -847,20 +946,40 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
                   />
                 </div>
 
-                {/* Live Message Preview */}
+                {/* Live Editable Message Preview */}
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                       <FileText className="h-3.5 w-3.5 text-teal-600" />
-                      <span>Pratinjau Pesan WhatsApp:</span>
+                      <span>Pesan WhatsApp (Bisa Diedit):</span>
                     </label>
-                    <span className="text-[11px] text-slate-500 font-mono">
-                      Tujuan: <strong>{getTargetPhone() || "Belum dipilih"}</strong>
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {isWaMessageEdited && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsWaMessageEdited(false);
+                            setWaMessage(buildWhatsAppMessage());
+                          }}
+                          className="text-[11px] font-semibold text-teal-700 hover:underline dark:text-teal-400"
+                        >
+                          Reset ke Template
+                        </button>
+                      )}
+                      <span className="text-[11px] text-slate-500 font-mono">
+                        Tujuan: <strong>{getTargetPhone() || "Belum dipilih"}</strong>
+                      </span>
+                    </div>
                   </div>
-                  <div className="relative rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-900/60 font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap max-h-56 overflow-y-auto leading-relaxed shadow-inner">
-                    {buildWhatsAppMessage()}
-                  </div>
+                  <textarea
+                    value={waMessage}
+                    onChange={(e) => {
+                      setIsWaMessageEdited(true);
+                      setWaMessage(e.target.value);
+                    }}
+                    rows={11}
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-900/60 font-mono text-xs text-slate-800 dark:text-slate-200 leading-relaxed shadow-inner focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
                 </div>
 
                 {/* Action Buttons for Sharing */}

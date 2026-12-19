@@ -31,11 +31,26 @@ class Invoice extends BaseModel
         'invoiceDate',
         'patientPhone',
         'emergencyContact',
+        'nextControlDate',
     ];
 
     public function patient()
     {
         return $this->belongsTo(Patient::class, 'patient_id');
+    }
+
+    public function encounter()
+    {
+        return $this->belongsTo(Encounter::class, 'encounter_id');
+    }
+
+    public function getNextControlDateAttribute(): ?string
+    {
+        if (!$this->encounter_id) {
+            return null;
+        }
+        $enc = $this->relationLoaded('encounter') ? $this->encounter : Encounter::find($this->encounter_id);
+        return $enc?->follow_up_plan['nextControlDate'] ?? null;
     }
 
     public function getBalanceAmountAttribute(): float

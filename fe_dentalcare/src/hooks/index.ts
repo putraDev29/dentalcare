@@ -501,7 +501,8 @@ export function useBilling() {
     paymentType?: string,
     notes?: string,
     tenderedAmount?: number,
-    changeAmount?: number
+    changeAmount?: number,
+    discount?: number
   ) => {
     const res = await BillingService.recordPayment(
       invoiceId,
@@ -511,7 +512,8 @@ export function useBilling() {
       paymentType,
       notes,
       tenderedAmount,
-      changeAmount
+      changeAmount,
+      discount
     );
     await fetchInvoices();
     return res;
@@ -523,7 +525,13 @@ export function useBilling() {
     return res;
   };
 
-  return { invoices, loading, refetch: fetchInvoices, recordPayment, createInvoice };
+  const deleteInvoice = async (id: string) => {
+    const res = await BillingService.deleteInvoice(id);
+    await fetchInvoices();
+    return res;
+  };
+
+  return { invoices, loading, refetch: fetchInvoices, recordPayment, createInvoice, deleteInvoice };
 }
 
 export function useInventory() {

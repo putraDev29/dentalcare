@@ -30,12 +30,12 @@ class BillingController extends Controller
             $query->where('patient_id', $request->input('patientId'));
         }
 
-        return response()->json($query->with('patient')->orderByDesc('created_at')->get());
+        return response()->json($query->with(['patient', 'encounter'])->orderByDesc('created_at')->get());
     }
 
     public function show($id)
     {
-        $invoice = Invoice::with('patient')->where('id', $id)->orWhere('invoice_number', $id)->firstOrFail();
+        $invoice = Invoice::with(['patient', 'encounter'])->where('id', $id)->orWhere('invoice_number', $id)->firstOrFail();
         return response()->json($invoice);
     }
 
@@ -146,6 +146,7 @@ class BillingController extends Controller
             'notes' => 'nullable|string',
             'tenderedAmount' => 'nullable|numeric|min:0',
             'changeAmount' => 'nullable|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
         ]);
 
         $invoice = Invoice::where('id', $validated['invoiceId'])
@@ -155,10 +156,18 @@ class BillingController extends Controller
         $method = $validated['paymentMethod'];
         $cashier = $validated['cashierName'] ?? 'Kasir Dental Care';
 
+        $discount = array_key_exists('discount', $validated) && $validated['discount'] !== null
+            ? (float) $validated['discount']
+            : (float) $invoice->discount;
+        $subtotal = (float) $invoice->subtotal;
+        $tax = (float) $invoice->tax;
+        $total = $subtotal > 0
+            ? max(0, $subtotal + $tax - $discount)
+            : max(0, (float) $invoice->total_amount);
+
         $currentPaid = (float) $invoice->patient_paid_amount;
         $newPaid = $currentPaid + $amount;
         $covered = (float) $invoice->covered_by_insurance;
-        $total = (float) $invoice->total_amount;
         $outstanding = max(0, $total - $covered - $newPaid);
         $newStatus = $outstanding <= 0 ? 'paid' : 'partially_paid';
 
@@ -186,6 +195,8 @@ class BillingController extends Controller
         $payments[] = $paymentRecord;
 
         $invoice->update([
+            'discount' => $discount,
+            'total_amount' => $total,
             'patient_paid_amount' => $newPaid,
             'outstanding_amount' => $outstanding,
             'status' => $newStatus,
@@ -213,7 +224,28 @@ class BillingController extends Controller
             'notes' => "ID Pembayaran: {$paymentRecord['id']} | Tipe: {$paymentType} | Metode: {$method} | Diterima: Rp " . number_format($tendered, 0, ',', '.') . " | Kembalian: Rp " . number_format($change, 0, ',', '.') . ($customNotes ? " | Catatan: {$customNotes}" : ""),
         ]);
 
-        $invoice->load('patient');
+        $invoice->load(['patient', 'encounter']);
         return response()->json($invoice);
+    }
+
+    public function destroy($id)
+    {
+        $invoice = Invoice::where('id', $id)
+            ->orWhere('invoice_number', $id)
+            ->firstOrFail();
+
+        if ((float) $invoice->patient_paid_amount > 0 || $invoice->status === 'paid') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tagihan yang sudah memiliki pembayaran atau berstatus lunas tidak dapat dihapus.',
+            ], 422);
+        }
+
+        $invoice->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Tagihan berhasil dihapus.',
+        ]);
     }
 }

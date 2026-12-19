@@ -16,6 +16,7 @@ import {
   HelpCircle,
   User,
   Stethoscope,
+  Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { DataTable } from "@/components/shared/data-table";
@@ -29,9 +30,12 @@ import { formatCurrency, formatDate, formatRupiahInput } from "@/lib/formatting"
 import { ColumnDef } from "@tanstack/react-table";
 import { toast } from "sonner";
 import { PaymentReceiptModal } from "@/components/dental/payment-receipt-modal";
+import { useAuthStore } from "@/features/auth/auth-store";
 
 export default function BillingPage() {
-  const { invoices, recordPayment, createInvoice } = useBilling();
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const activeCashierName = currentUser?.name || "Kasir Dental Care";
+  const { invoices, recordPayment, createInvoice, deleteInvoice } = useBilling();
   const { data: patientsData } = usePatients({ perPage: 100 });
   const patients = patientsData?.data || [];
   const { procedures } = useDentalMaster();
@@ -41,6 +45,7 @@ export default function BillingPage() {
   const [isPaymentOpen, setIsPaymentOpen] = React.useState(false);
   const [paymentMode, setPaymentMode] = React.useState<"full" | "dp" | "settlement">("full");
   const [dpInput, setDpInput] = React.useState<number>(0);
+  const [discountInput, setDiscountInput] = React.useState<number>(0);
   const [tenderedInput, setTenderedInput] = React.useState<number>(0);
   const [paymentMethod, setPaymentMethod] = React.useState<string>("cash");
   const [paymentNotes, setPaymentNotes] = React.useState<string>("");
@@ -49,6 +54,10 @@ export default function BillingPage() {
   // Receipt Modal State for Printing & WhatsApp Sharing
   const [receiptInvoice, setReceiptInvoice] = React.useState<Invoice | null>(null);
   const [isReceiptOpen, setIsReceiptOpen] = React.useState(false);
+
+  // Delete Confirmation State
+  const [invoiceToDelete, setInvoiceToDelete] = React.useState<Invoice | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
 
   // New Invoice / Treatment Plan Modal States
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
@@ -67,6 +76,7 @@ export default function BillingPage() {
   const handleOpenPayment = (inv: Invoice, preferredMode?: "full" | "dp" | "settlement") => {
     setSelectedInvoice(inv);
     setPaymentMethod("cash");
+    setDiscountInput(inv.discount || 0);
     const hasExistingDp = (inv.paidAmount || 0) > 0 && inv.balanceAmount > 0;
     let targetAmount = inv.balanceAmount;
 
@@ -97,11 +107,34 @@ export default function BillingPage() {
     setIsReceiptOpen(true);
   };
 
+  const handleConfirmDelete = async () => {
+    if (!invoiceToDelete) return;
+    setDeleting(true);
+    try {
+      await deleteInvoice(invoiceToDelete.id);
+      toast.success(`Tagihan ${invoiceToDelete.invoiceNumber} berhasil dihapus.`);
+      setInvoiceToDelete(null);
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal menghapus tagihan. Pastikan tagihan belum memiliki pembayaran.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const getPaymentTotals = (inv: Invoice, disc: number) => {
+    const gross = inv.subtotal > 0 ? inv.subtotal + (inv.tax || 0) : inv.totalAmount + (inv.discount || 0);
+    const safeDisc = Math.max(0, Math.min(gross, disc));
+    const netTotal = Math.max(0, gross - safeDisc);
+    const remaining = Math.max(0, netTotal - (inv.insuranceCoverage || 0) - (inv.paidAmount || 0));
+    return { gross, safeDisc, netTotal, remaining };
+  };
+
   const handleProcessPayment = async () => {
     if (!selectedInvoice) return;
 
+    const { safeDisc, netTotal, remaining } = getPaymentTotals(selectedInvoice, discountInput);
     const isDp = paymentMode === "dp";
-    const amountToPay = isDp ? Number(dpInput) : selectedInvoice.balanceAmount;
+    const amountToPay = isDp ? Number(dpInput) : remaining;
     const tendered = Number(tenderedInput) || amountToPay;
     const change = Math.max(0, tendered - amountToPay);
 
@@ -110,7 +143,7 @@ export default function BillingPage() {
       return;
     }
 
-    if (isDp && amountToPay >= selectedInvoice.balanceAmount) {
+    if (isDp && amountToPay >= remaining) {
       toast.error("Nominal DP tidak boleh melebihi atau sama dengan total sisa tagihan! Gunakan opsi Pelunasan Penuh.");
       return;
     }
@@ -135,15 +168,16 @@ export default function BillingPage() {
         selectedInvoice.id,
         paymentMethod,
         amountToPay,
-        "Dewi Kartika - Kasir",
+        activeCashierName,
         typeParam,
         paymentNotes.trim() || defaultNote,
         tendered,
-        change
+        change,
+        safeDisc
       );
 
       if (isDp) {
-        const remainingAfter = selectedInvoice.balanceAmount - amountToPay;
+        const remainingAfter = Math.max(0, remaining - amountToPay);
         toast.success(
           `Pembayaran DP ${selectedInvoice.invoiceNumber} sebesar ${formatCurrency(amountToPay)} berhasil! Sisa yang harus dilunasi nanti: ${formatCurrency(remainingAfter)}.`
         );
@@ -158,11 +192,13 @@ export default function BillingPage() {
       // Automatically pop open the digital receipt / invoice modal!
       const completedInvoice: Invoice = updated || {
         ...selectedInvoice,
+        discount: safeDisc,
+        totalAmount: netTotal,
         paidAmount: selectedInvoice.paidAmount + amountToPay,
-        balanceAmount: Math.max(0, selectedInvoice.balanceAmount - amountToPay),
+        balanceAmount: Math.max(0, remaining - amountToPay),
         tenderedAmount: tendered,
         changeAmount: change,
-        status: (selectedInvoice.balanceAmount - amountToPay <= 0) ? "paid" : "partial",
+        status: (remaining - amountToPay <= 0) ? "paid" : "partial",
       };
       setReceiptInvoice(completedInvoice);
       setIsReceiptOpen(true);
@@ -233,7 +269,7 @@ export default function BillingPage() {
         tax: 0,
         status: initialStatus,
         paymentMethod: newInvoiceForm.paymentMethod,
-        cashierName: "Dewi Kartika - Kasir",
+        cashierName: activeCashierName,
         paymentType: initialPaid > 0 ? "dp" : undefined,
         notes: newInvoiceForm.notes,
         tenderedAmount: dpTendered,
@@ -302,6 +338,20 @@ export default function BillingPage() {
           {formatCurrency(row.original.totalAmount)}
         </span>
       ),
+    },
+    {
+      accessorKey: "discount",
+      header: "Diskon",
+      cell: ({ row }) => {
+        const disc = Number(row.original.discount) || 0;
+        return disc > 0 ? (
+          <span className="font-mono font-semibold text-xs text-emerald-600 dark:text-emerald-400">
+            - {formatCurrency(disc)}
+          </span>
+        ) : (
+          <span className="font-mono text-xs text-slate-400">Rp 0</span>
+        );
+      },
     },
     {
       id: "dpPaidAmount",
@@ -434,6 +484,16 @@ export default function BillingPage() {
                   <Receipt className="h-3 w-3" />
                   <span>Nota</span>
                 </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs text-rose-600 border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-900 dark:hover:bg-rose-950/40 gap-1"
+                  onClick={() => setInvoiceToDelete(inv)}
+                  title="Hapus tagihan yang salah / duplikat (khusus status Menunggu)"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  <span>Hapus</span>
+                </Button>
               </>
             )}
           </div>
@@ -550,59 +610,95 @@ export default function BillingPage() {
               </table>
             </div>
 
-            {/* Calculations Breakdown */}
-            <div className="rounded-xl bg-slate-50 p-3.5 space-y-2 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>Total Biaya Tindakan Dental</span>
-                <span className="font-mono font-semibold">{formatCurrency(selectedInvoice.totalAmount)}</span>
-              </div>
-              {selectedInvoice.insuranceCoverage > 0 && (
-                <div className="flex justify-between text-teal-700 dark:text-teal-400 font-medium">
-                  <span>Tanggungan Jaminan Asuransi / BPJS</span>
-                  <span className="font-mono">- {formatCurrency(selectedInvoice.insuranceCoverage)}</span>
-                </div>
-              )}
-              {selectedInvoice.discount > 0 && (
-                <div className="flex justify-between text-emerald-600">
-                  <span>Diskon Klinik</span>
-                  <span className="font-mono">- {formatCurrency(selectedInvoice.discount)}</span>
-                </div>
-              )}
+            {/* Calculations Breakdown + Discount Input */}
+            {(() => {
+              const { gross, safeDisc, remaining } = getPaymentTotals(selectedInvoice, discountInput);
+              return (
+                <div className="rounded-xl bg-slate-50 p-3.5 space-y-2 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
+                  <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                    <span>Subtotal Biaya Tindakan Dental</span>
+                    <span className="font-mono font-semibold">{formatCurrency(gross)}</span>
+                  </div>
+                  {selectedInvoice.insuranceCoverage > 0 && (
+                    <div className="flex justify-between text-teal-700 dark:text-teal-400 font-medium">
+                      <span>Tanggungan Jaminan Asuransi / BPJS</span>
+                      <span className="font-mono">- {formatCurrency(selectedInvoice.insuranceCoverage)}</span>
+                    </div>
+                  )}
 
-              {/* Already Paid DP Highlight Box */}
-              {selectedInvoice.paidAmount > 0 && (
-                <div className="rounded-lg bg-sky-50 dark:bg-sky-950/50 p-2.5 border border-sky-200 dark:border-sky-800 space-y-1">
-                  <div className="flex justify-between items-center text-sky-900 dark:text-sky-200 font-bold">
-                    <span className="flex items-center gap-1.5">
-                      <Coins className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-                      <span>Uang Muka (DP) Telah Dibayar:</span>
+                  {/* Discount Input Row */}
+                  {selectedInvoice.balanceAmount > 0 ? (
+                    <div className="flex items-center justify-between gap-3 py-1">
+                      <label className="text-emerald-700 dark:text-emerald-400 font-semibold shrink-0">
+                        Diskon Klinik (Rp):
+                      </label>
+                      <div className="relative flex items-center w-44">
+                        <span className="absolute left-2.5 text-[11px] font-bold text-emerald-600 pointer-events-none select-none">
+                          Rp
+                        </span>
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          value={discountInput ? formatRupiahInput(discountInput) : ""}
+                          onChange={(e) => {
+                            const raw = e.target.value.replace(/\D/g, "");
+                            const num = raw === "" ? 0 : Math.min(gross, parseInt(raw, 10));
+                            setDiscountInput(num);
+                            const nextTotals = getPaymentTotals(selectedInvoice, num);
+                            if (paymentMode !== "dp") {
+                              setTenderedInput(nextTotals.remaining);
+                            }
+                          }}
+                          placeholder="0"
+                          className="h-8 pl-8 text-right font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    safeDisc > 0 && (
+                      <div className="flex justify-between text-emerald-600">
+                        <span>Diskon Klinik</span>
+                        <span className="font-mono">- {formatCurrency(safeDisc)}</span>
+                      </div>
+                    )
+                  )}
+
+                  {/* Already Paid DP Highlight Box */}
+                  {selectedInvoice.paidAmount > 0 && (
+                    <div className="rounded-lg bg-sky-50 dark:bg-sky-950/50 p-2.5 border border-sky-200 dark:border-sky-800 space-y-1">
+                      <div className="flex justify-between items-center text-sky-900 dark:text-sky-200 font-bold">
+                        <span className="flex items-center gap-1.5">
+                          <Coins className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                          <span>Uang Muka (DP) Telah Dibayar:</span>
+                        </span>
+                        <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                          - {formatCurrency(selectedInvoice.paidAmount)}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] text-sky-700 dark:text-sky-400 leading-tight">
+                        Uang muka telah dipotong langsung dari total tagihan. Pasien hanya membayar sisa pelunasan di bawah ini.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Sisa Pelunasan */}
+                  <div className="flex justify-between items-center font-bold text-sm pt-1.5 border-t border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100">
+                    <span>
+                      {selectedInvoice.paidAmount > 0
+                        ? "Sisa yang Wajib Dilunasi (Pelunasan):"
+                        : "Total Kewajiban Bayar Pasien:"}
                     </span>
-                    <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">
-                      - {formatCurrency(selectedInvoice.paidAmount)}
+                    <span
+                      className={`font-mono text-base ${
+                        remaining > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600"
+                      }`}
+                    >
+                      {formatCurrency(remaining)}
                     </span>
                   </div>
-                  <p className="text-[10.5px] text-sky-700 dark:text-sky-400 leading-tight">
-                    Uang muka telah dipotong langsung dari total tagihan. Pasien hanya membayar sisa pelunasan di bawah ini.
-                  </p>
                 </div>
-              )}
-
-              {/* Sisa Pelunasan */}
-              <div className="flex justify-between items-center font-bold text-sm pt-1.5 border-t border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100">
-                <span>
-                  {selectedInvoice.paidAmount > 0
-                    ? "Sisa yang Wajib Dilunasi (Pelunasan):"
-                    : "Total Kewajiban Bayar Pasien:"}
-                </span>
-                <span
-                  className={`font-mono text-base ${
-                    selectedInvoice.balanceAmount > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600"
-                  }`}
-                >
-                  {formatCurrency(selectedInvoice.balanceAmount)}
-                </span>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Payment History Log (if any transactions exist) */}
             {selectedInvoice.transactions && selectedInvoice.transactions.length > 0 && (
@@ -1229,6 +1325,54 @@ export default function BillingPage() {
         onOpenChange={setIsReceiptOpen}
         invoice={receiptInvoice}
       />
+
+      {/* Delete Invoice Confirmation Modal */}
+      <Dialog
+        open={!!invoiceToDelete}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setInvoiceToDelete(null);
+        }}
+        title="Hapus Tagihan Kasir?"
+        description="Tindakan ini hanya berlaku untuk tagihan yang belum memiliki pembayaran (status Menunggu)."
+      >
+        {invoiceToDelete && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200 space-y-1">
+              <p>
+                No. Invoice: <strong className="font-mono">{invoiceToDelete.invoiceNumber}</strong>
+              </p>
+              <p>
+                Pasien: <strong>{invoiceToDelete.patientName}</strong> ({invoiceToDelete.patientMrn})
+              </p>
+              <p>
+                Total Tagihan: <strong className="font-mono">{formatCurrency(invoiceToDelete.totalAmount)}</strong>
+              </p>
+            </div>
+            <p className="text-slate-600 dark:text-slate-400">
+              Apakah Anda yakin ingin menghapus tagihan ini? Data yang sudah dihapus tidak dapat dikembalikan.
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setInvoiceToDelete(null)}
+                disabled={deleting}
+              >
+                Batal
+              </Button>
+              <Button
+                size="sm"
+                isLoading={deleting}
+                onClick={handleConfirmDelete}
+                className="bg-rose-600 hover:bg-rose-700 text-white font-semibold gap-1.5"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Ya, Hapus Tagihan</span>
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
     </div>
   );
 }

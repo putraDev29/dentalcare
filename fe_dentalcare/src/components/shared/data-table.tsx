@@ -5,7 +5,9 @@ import {
   ColumnDef,
   flexRender,
   getCoreRowModel,
+  getFilteredRowModel,
   getPaginationRowModel,
+  FilterFn,
   getSortedRowModel,
   SortingState,
   useReactTable,
@@ -49,6 +51,27 @@ interface DataTableProps<TData, TValue> {
   isLoading?: boolean;
 }
 
+// Collects every primitive value in a row (including nested objects/arrays)
+// so one search box can match patient name, RM number, doctor, etc.
+function collectSearchText(value: unknown, depth = 0): string {
+  if (value === null || value === undefined || depth > 4) return "";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value)) return value.map((v) => collectSearchText(v, depth + 1)).join(" ");
+  if (typeof value === "object") {
+    return Object.values(value as Record<string, unknown>)
+      .map((v) => collectSearchText(v, depth + 1))
+      .join(" ");
+  }
+  return "";
+}
+
+const rowContainsFilter: FilterFn<unknown> = (row, _columnId, filterValue) => {
+  const q = String(filterValue ?? "").trim().toLowerCase();
+  if (!q) return true;
+  const text = collectSearchText(row.original).toLowerCase();
+  return q.split(/\s+/).every((term) => text.includes(term));
+};
+
 export function DataTable<TData, TValue>({
   columns,
   data,
@@ -78,6 +101,8 @@ export function DataTable<TData, TValue>({
 
   const search = searchValue !== undefined ? searchValue : localSearch;
   const handleSearchChange = onSearchChange || setLocalSearch;
+  // When the parent handles search (server-side), it filters the data itself.
+  const isClientSearch = !onSearchChange;
 
   const table = useReactTable({
     data,
@@ -91,6 +116,12 @@ export function DataTable<TData, TValue>({
       : {
           getPaginationRowModel: getPaginationRowModel(),
         }),
+    ...(isClientSearch
+      ? {
+          getFilteredRowModel: getFilteredRowModel(),
+          globalFilterFn: rowContainsFilter as FilterFn<TData>,
+        }
+      : {}),
     onSortingChange: setSorting,
     getSortedRowModel: getSortedRowModel(),
     onColumnVisibilityChange: setColumnVisibility,
@@ -99,6 +130,7 @@ export function DataTable<TData, TValue>({
       sorting,
       columnVisibility,
       rowSelection,
+      ...(isClientSearch ? { globalFilter: search } : {}),
       ...(manualPagination
         ? {
             pagination: {
@@ -124,7 +156,7 @@ export function DataTable<TData, TValue>({
       {/* Top Toolbar: Search, Filters, Column Toggle, Export, Action */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="w-full sm:w-72">
+          <div className="w-full sm:w-80 md:w-96">
             <SearchInput
               value={search}
               onChange={handleSearchChange}
@@ -254,7 +286,7 @@ export function DataTable<TData, TValue>({
 
         {/* Bottom Bar: Pagination, Row count, Size selector */}
         {(() => {
-          const effectiveTotal = manualPagination && totalItems !== undefined ? totalItems : data.length;
+          const effectiveTotal = manualPagination && totalItems !== undefined ? totalItems : table.getFilteredRowModel().rows.length;
           const effectiveCurrentPage = manualPagination ? Math.max(1, currentPage) : table.getState().pagination.pageIndex + 1;
           const effectivePageSize = manualPagination ? (pageSize || 10) : table.getState().pagination.pageSize;
           const effectivePageCount = manualPagination ? Math.max(1, pageCount) : Math.max(1, table.getPageCount() || 1);

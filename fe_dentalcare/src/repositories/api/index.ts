@@ -339,6 +339,7 @@ export class ApiBillingRepository implements IBillingRepository {
       invoiceDate: inv.invoiceDate || (inv.createdAt ? inv.createdAt.split("T")[0] : new Date().toISOString().split("T")[0]),
       dueDate: inv.dueDate || (inv.createdAt ? inv.createdAt.split("T")[0] : new Date().toISOString().split("T")[0]),
       items: inv.items || [],
+      nextControlDate: inv.nextControlDate || inv.encounter?.nextControlDate || inv.encounter?.follow_up_plan?.nextControlDate || undefined,
     };
   }
 
@@ -365,7 +366,8 @@ export class ApiBillingRepository implements IBillingRepository {
     paymentType?: string,
     notes?: string,
     tenderedAmount?: number,
-    changeAmount?: number
+    changeAmount?: number,
+    discount?: number
   ): Promise<Invoice> {
     const raw = await apiClient.post<any>(API_ENDPOINTS.billing.payments, {
       invoiceId,
@@ -376,8 +378,14 @@ export class ApiBillingRepository implements IBillingRepository {
       notes,
       tenderedAmount,
       changeAmount,
+      discount,
     });
     return this.mapInvoice(raw);
+  }
+
+  async deleteInvoice(id: string): Promise<boolean> {
+    await apiClient.delete(`${API_ENDPOINTS.billing.invoices}/${id}`);
+    return true;
   }
 }
 

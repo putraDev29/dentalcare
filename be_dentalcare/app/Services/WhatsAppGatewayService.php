@@ -23,7 +23,7 @@ class WhatsAppGatewayService
     public function getStatus(): array
     {
         try {
-            $response = Http::timeout(3)->get("{$this->baseUrl}/api/status");
+            $response = Http::timeout(6)->get("{$this->baseUrl}/api/status");
             if ($response->successful()) {
                 return $response->json();
             }
@@ -47,7 +47,7 @@ class WhatsAppGatewayService
     public function getQrCode(): array
     {
         try {
-            $response = Http::timeout(4)->get("{$this->baseUrl}/api/qr");
+            $response = Http::timeout(6)->get("{$this->baseUrl}/api/qr");
             if ($response->successful()) {
                 return $response->json();
             }

@@ -1051,7 +1051,8 @@ export class MockBillingRepository implements IBillingRepository {
     paymentType?: string,
     notes?: string,
     tenderedAmount?: number,
-    changeAmount?: number
+    changeAmount?: number,
+    discount?: number
   ): Promise<Invoice> {
     let result: Invoice | null = null;
     mockStore.updateState((state) => {
@@ -1079,6 +1080,11 @@ export class MockBillingRepository implements IBillingRepository {
           paidAt: new Date().toISOString(),
           cashierName: cashierName || "Kasir Dental Care",
         });
+        if (discount !== undefined && discount !== null) {
+          inv.discount = discount;
+          const subtotal = Number(inv.subtotal) || (Number(inv.totalAmount) + (Number(inv.discount) || 0));
+          inv.totalAmount = Math.max(0, subtotal + (Number(inv.tax) || 0) - discount);
+        }
         inv.paidAmount = prevPaid + amount;
         inv.tenderedAmount = tenderedVal;
         inv.changeAmount = changeVal;
@@ -1111,6 +1117,22 @@ export class MockBillingRepository implements IBillingRepository {
     });
     if (!result) throw new Error("Invoice not found");
     return result;
+  }
+
+  async deleteInvoice(id: string): Promise<boolean> {
+    let deleted = false;
+    mockStore.updateState((state) => {
+      const idx = state.invoices.findIndex((i) => i.id === id || i.invoiceNumber === id);
+      if (idx !== -1) {
+        const inv = state.invoices[idx];
+        if ((Number(inv.paidAmount) || 0) > 0 || inv.status === "paid") {
+          throw new Error("Tagihan yang sudah memiliki pembayaran atau lunas tidak dapat dihapus.");
+        }
+        state.invoices.splice(idx, 1);
+        deleted = true;
+      }
+    });
+    return deleted;
   }
 }
 

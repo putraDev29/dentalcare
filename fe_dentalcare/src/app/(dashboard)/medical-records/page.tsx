@@ -45,10 +45,16 @@ export interface PatientHistoryGroup {
   latestChiefComplaint: string;
   latestEncounterId: string;
   allEncounters: Encounter[];
+  searchKeywords: string;
 }
 
 export default function PatientExaminationHistoryPage() {
   const { encounters, refetch } = useEncounters();
+
+  // Filter states for easier searching
+  const [doctorFilter, setDoctorFilter] = React.useState<string>("all");
+  const [visitFilter, setVisitFilter] = React.useState<string>("all");
+  const [dateFilter, setDateFilter] = React.useState<string>("");
 
   // State for Patient Examination History Modal (listing all visits of that patient)
   const [selectedPatientForHistory, setSelectedPatientForHistory] = React.useState<{
@@ -81,6 +87,21 @@ export default function PatientExaminationHistoryPage() {
 
     for (const enc of sorted) {
       const key = enc.patientId || enc.patientName;
+      const encVisitDate = enc.visitDate || enc.createdAt?.split("T")[0] || "";
+      const encKeywords = [
+        enc.patientName,
+        enc.patientMrn,
+        enc.doctorName,
+        encVisitDate,
+        encVisitDate ? formatDate(encVisitDate) : "",
+        enc.anamnesis?.chiefComplaint,
+        ...(enc.diagnoses || []).map((d) => `${d.code} ${d.name}`),
+        ...(enc.procedures || []).map((p) => `${p.code || ""} ${p.name}`),
+        ...(enc.prescriptions || []).map((rx) => rx.medicineName),
+      ]
+        .filter(Boolean)
+        .join(" ");
+
       if (!map.has(key)) {
         map.set(key, {
           patientId: enc.patientId,
@@ -88,7 +109,7 @@ export default function PatientExaminationHistoryPage() {
           patientMrn: enc.patientMrn,
           patientGender: enc.patientGender,
           totalVisits: 1,
-          latestVisitDate: enc.visitDate || enc.createdAt?.split("T")[0] || "-",
+          latestVisitDate: encVisitDate || "-",
           latestDoctor: enc.doctorName || "drg. Jihan, S.Kep",
           latestDepartment: enc.departmentName || "Poli Gigi Umum",
           latestDiagnosis: enc.diagnoses?.[0]?.name
@@ -97,16 +118,47 @@ export default function PatientExaminationHistoryPage() {
           latestChiefComplaint: enc.anamnesis?.chiefComplaint || "-",
           latestEncounterId: enc.id,
           allEncounters: [enc],
+          searchKeywords: encKeywords,
         });
       } else {
         const item = map.get(key)!;
         item.totalVisits += 1;
         item.allEncounters.push(enc);
+        item.searchKeywords += " " + encKeywords;
       }
     }
 
     return Array.from(map.values());
   }, [encounters]);
+
+  const doctorOptions = React.useMemo(() => {
+    const set = new Set<string>();
+    groupedPatients.forEach((g) => {
+      g.allEncounters.forEach((e) => {
+        if (e.doctorName) set.add(e.doctorName);
+      });
+    });
+    return Array.from(set).sort();
+  }, [groupedPatients]);
+
+  const filteredPatients = React.useMemo(() => {
+    return groupedPatients.filter((g) => {
+      if (doctorFilter !== "all") {
+        const hasDoctor = g.allEncounters.some((e) => e.doctorName === doctorFilter);
+        if (!hasDoctor) return false;
+      }
+      if (visitFilter === "multi" && g.totalVisits <= 1) return false;
+      if (visitFilter === "single" && g.totalVisits !== 1) return false;
+      if (dateFilter) {
+        const hasDate = g.allEncounters.some((e) => {
+          const d = e.visitDate || e.createdAt?.split("T")[0] || "";
+          return d === dateFilter;
+        });
+        if (!hasDate) return false;
+      }
+      return true;
+    });
+  }, [groupedPatients, doctorFilter, visitFilter, dateFilter]);
 
   const handleOpenPatientHistory = (group: PatientHistoryGroup) => {
     setSelectedPatientForHistory({
@@ -344,8 +396,55 @@ export default function PatientExaminationHistoryPage() {
       {/* Main Datatable Grouped by Patient */}
       <DataTable
         columns={columns}
-        data={groupedPatients}
-        searchPlaceholder="Cari riwayat pemeriksaan berdasarkan nama pasien, nomor RM, dokter, atau diagnosa..."
+        data={filteredPatients}
+        searchPlaceholder="Cari nama pasien, No. RM, dokter, tindakan, obat, atau tanggal (mis. 05 Des 2026)..."
+        filterComponent={
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={doctorFilter}
+              onChange={(e) => setDoctorFilter(e.target.value)}
+              className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/20 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <option value="all">Semua Dokter</option>
+              {doctorOptions.map((doc) => (
+                <option key={doc} value={doc}>
+                  {doc}
+                </option>
+              ))}
+            </select>
+            <select
+              value={visitFilter}
+              onChange={(e) => setVisitFilter(e.target.value)}
+              className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/20 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <option value="all">Semua Kunjungan</option>
+              <option value="multi">Kontrol Berkala (&gt;1x)</option>
+              <option value="single">Kunjungan 1x</option>
+            </select>
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              title="Filter berdasarkan tanggal kunjungan"
+              className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/20 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+            />
+            {(doctorFilter !== "all" || visitFilter !== "all" || dateFilter !== "") && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setDoctorFilter("all");
+                  setVisitFilter("all");
+                  setDateFilter("");
+                }}
+                className="h-9 text-xs text-rose-600 hover:text-rose-700"
+              >
+                Reset Filter
+              </Button>
+            )}
+          </div>
+        }
         emptyTitle="Tidak ada riwayat pemeriksaan"
         emptyDescription="Sesi konsultasi dokter gigi dan odontogram yang dilakukan akan tersimpan di sini."
       />

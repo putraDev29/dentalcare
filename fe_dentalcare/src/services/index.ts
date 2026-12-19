@@ -265,7 +265,8 @@ export class BillingService {
     paymentType?: string,
     notes?: string,
     tenderedAmount?: number,
-    changeAmount?: number
+    changeAmount?: number,
+    discount?: number
   ) {
     return billingRepository.recordPayment(
       invoiceId,
@@ -275,8 +276,13 @@ export class BillingService {
       paymentType,
       notes,
       tenderedAmount,
-      changeAmount
+      changeAmount,
+      discount
     );
+  }
+
+  static async deleteInvoice(id: string) {
+    return billingRepository.deleteInvoice(id);
   }
 }
 

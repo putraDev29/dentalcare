@@ -111,8 +111,10 @@ export interface IBillingRepository {
     paymentType?: string,
     notes?: string,
     tenderedAmount?: number,
-    changeAmount?: number
+    changeAmount?: number,
+    discount?: number
   ): Promise<Invoice>;
+  deleteInvoice(id: string): Promise<boolean>;
 }
 
 export interface IInventoryRepository {

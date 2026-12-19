@@ -751,6 +751,7 @@ export interface Invoice {
   paidAt?: string;
   createdAt?: string;
   notes?: string;
+  nextControlDate?: string | null;
 }
 
 export interface InsuranceProvider {

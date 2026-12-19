@@ -42,6 +42,8 @@ let connectionState = 'DISCONNECTED'; // DISCONNECTED, INITIALIZING, QR_READY, C
 let connectedPhone = null;
 let connectedName = null;
 let lastError = null;
+let isManualLogout = false;
+let reconnectTimer = null;
 
 // Determine Chrome path
 function getChromeExecutablePath() {
@@ -92,6 +94,11 @@ async function startClient() {
   }
 
   try {
+    isManualLogout = false;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     connectionState = 'INITIALIZING';
     lastError = null;
     console.log('[WPPConnect] Memulai inisialisasi sesi WhatsApp Dental Care...');
@@ -119,6 +126,13 @@ async function startClient() {
         } else if (statusSession === 'browserClose' || statusSession === 'qrReadFail') {
           connectionState = 'DISCONNECTED';
           clientInstance = null;
+          if (!isManualLogout && !reconnectTimer) {
+            console.log(`[WPPConnect] Sesi terputus (${statusSession}), mencoba reconnect otomatis dalam 5 detik...`);
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              startClient();
+            }, 5000);
+          }
         }
       },
       headless: process.env.HEADLESS === 'false' || process.argv.includes('--visible') ? false : 'new',
@@ -132,7 +146,6 @@ async function startClient() {
       puppeteerOptions: {
         executablePath: chromePath,
         args: [
-          '--remote-debugging-port=54109',
           '--no-sandbox',
           '--disable-setuid-sandbox',
           '--disable-dev-shm-usage',
@@ -140,8 +153,7 @@ async function startClient() {
           '--no-first-run',
           '--no-zygote',
           '--disable-gpu',
-          '--js-flags=--max-old-space-size=256',
-          '--renderer-process-limit=2',
+          '--js-flags=--max-old-space-size=512',
           '--disable-extensions',
           '--disable-default-apps',
           '--disable-component-update',
@@ -1129,6 +1141,7 @@ app.post('/api/send-bulk', async (req, res) => {
 app.post('/api/logout', async (req, res) => {
   try {
     console.log('[WPPConnect] Menerima permintaan logout...');
+    isManualLogout = true;
     await cleanupSession(true);
 
     res.json({

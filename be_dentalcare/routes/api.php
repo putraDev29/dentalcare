@@ -100,6 +100,7 @@ Route::patch('/prescriptions/{id}/status', [PrescriptionController::class, 'upda
 Route::get('/billing/invoices', [BillingController::class, 'index']);
 Route::post('/billing/invoices', [BillingController::class, 'store']);
 Route::get('/billing/invoices/{id}', [BillingController::class, 'show']);
+Route::delete('/billing/invoices/{id}', [BillingController::class, 'destroy']);
 Route::post('/billing/payments', [BillingController::class, 'recordPayment']);
 
 // Finance (Buku Kas & Sinkronisasi)

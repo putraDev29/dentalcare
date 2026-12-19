@@ -8,6 +8,8 @@ export interface InvoicePdfOptions {
   clinicName?: string;
   clinicAddress?: string;
   clinicPhone?: string;
+  notes?: string;
+  nextControlDate?: string | null;
 }
 
 export function generateInvoicePdf(invoice: Invoice, options?: InvoicePdfOptions) {
@@ -236,9 +238,12 @@ export function generateInvoicePdf(invoice: Invoice, options?: InvoicePdfOptions
   if (invoice.insuranceCoverage > 0) {
     addSummaryRow("Jaminan Asuransi / BPJS:", `- ${formatCurrency(invoice.insuranceCoverage)}`, false, [13, 148, 136]);
   }
-  if (invoice.discount > 0) {
-    addSummaryRow("Diskon Klinik:", `- ${formatCurrency(invoice.discount)}`, false, [16, 185, 129]);
-  }
+  addSummaryRow(
+    "Diskon Klinik:",
+    invoice.discount > 0 ? `- ${formatCurrency(invoice.discount)}` : "Rp 0",
+    false,
+    invoice.discount > 0 ? [16, 185, 129] : [100, 116, 139]
+  );
 
   // Divider
   doc.setDrawColor(203, 213, 225);
@@ -272,6 +277,38 @@ export function generateInvoicePdf(invoice: Invoice, options?: InvoicePdfOptions
   if (tenderedVal && tenderedVal > 0) {
     addSummaryRow(`Uang Diterima (${paymentMethod}):`, formatCurrency(tenderedVal), false, [51, 65, 85]);
     addSummaryRow("Kembalian:", formatCurrency(changeVal || 0), true, [16, 185, 129]);
+  }
+
+  // Optional Notes Box
+  const noteText = (options?.notes ?? lastTrx?.notes ?? "").trim();
+  if (noteText) {
+    curY += 3;
+    const noteLines = doc.splitTextToSize(`Catatan: ${noteText}`, contentWidth - 6);
+    const noteBoxH = Math.max(8, noteLines.length * 4 + 4);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, curY, contentWidth, noteBoxH, 1.5, 1.5, "FD");
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text(noteLines, margin + 3, curY + 4.5);
+    curY += noteBoxH + 2;
+  }
+
+  // Optional Next Control Date Box
+  const controlDate = (options?.nextControlDate ?? invoice.nextControlDate ?? "").trim();
+  if (controlDate) {
+    curY += 2;
+    doc.setFillColor(240, 249, 255);
+    doc.setDrawColor(14, 165, 233);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(margin, curY, contentWidth, 9, 1.5, 1.5, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(3, 105, 161);
+    doc.text(`Jadwal Kontrol Selanjutnya: ${formatDate(controlDate)}`, pageWidth / 2, curY + 5.8, { align: "center" });
+    curY += 11;
   }
 
   // 6. Guarantee & Thank You Footer
