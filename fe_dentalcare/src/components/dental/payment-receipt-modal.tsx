@@ -56,6 +56,7 @@ export function PaymentReceiptModal({
   const [recipientType, setRecipientType] = React.useState<"patient" | "emergency" | "custom">("patient");
   const [customPhone, setCustomPhone] = React.useState("");
   const [customNote, setCustomNote] = React.useState("");
+  const [isCustomNoteEdited, setIsCustomNoteEdited] = React.useState(false);
   const [waMessage, setWaMessage] = React.useState("");
   const [isWaMessageEdited, setIsWaMessageEdited] = React.useState(false);
   const [fetchedControlDate, setFetchedControlDate] = React.useState<string | null>(null);
@@ -116,12 +117,25 @@ export function PaymentReceiptModal({
 
   const buildMsgRef = React.useRef<() => string>(() => "");
 
-  // Reset edit state when invoice or modal open state changes
+  // Reset edit states when invoice or modal open state changes
   React.useEffect(() => {
     if (open) {
       setIsWaMessageEdited(false);
+      setIsCustomNoteEdited(false);
+      setCustomNote(
+        invoice?.nextControlDate
+          ? `Jadwal kontrol selanjutnya: ${formatDate(invoice.nextControlDate)}`
+          : ""
+      );
     }
-  }, [open, invoice?.id]);
+  }, [open, invoice?.id, invoice?.nextControlDate]);
+
+  // Pre-fill customNote when fetchedControlDate arrives (unless user already edited it)
+  React.useEffect(() => {
+    if (open && !isCustomNoteEdited && fetchedControlDate) {
+      setCustomNote(`Jadwal kontrol selanjutnya: ${formatDate(fetchedControlDate)}`);
+    }
+  }, [open, fetchedControlDate, isCustomNoteEdited]);
 
   // Sync editable WhatsApp message with template unless user manually edited it
   React.useEffect(() => {
@@ -222,9 +236,6 @@ export function PaymentReceiptModal({
       invoice.discount > 0
         ? `Diskon Klinik: -Rp ${invoice.discount.toLocaleString("id-ID")}\n`
         : "";
-    const controlDatePart = resolvedControlDate
-      ? `\n📆 *Jadwal Kontrol Selanjutnya:* ${formatDate(resolvedControlDate)}\n`
-      : "";
 
     const tenderedVal = latestTransaction?.tenderedAmount || invoice.tenderedAmount;
     const changeVal = latestTransaction?.changeAmount ?? invoice.changeAmount;
@@ -275,7 +286,7 @@ ${itemsList}
 ─────────────────────────
 Subtotal Layanan: Rp ${invoice.subtotal.toLocaleString("id-ID")}
 ${insurancePart}${discountPart}${paymentSummaryPart}
-─────────────────────────${controlDatePart}${notePart}
+─────────────────────────${notePart}
 Terima kasih telah mempercayakan perawatan kesehatan gigi Anda kepada *OKAY Dental Therapist*.
 Semoga lekas sembuh dan senyum sehat selalu! 🙏🦷
 
@@ -551,7 +562,10 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
                   </label>
                   <Input
                     value={customNote}
-                    onChange={(e) => setCustomNote(e.target.value)}
+                    onChange={(e) => {
+                      setIsCustomNoteEdited(true);
+                      setCustomNote(e.target.value);
+                    }}
                     placeholder="Contoh: Jadwal kontrol lepas jahitan tanggal 21 Oktober 2026..."
                     className="text-xs h-8"
                   />
@@ -747,18 +761,6 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
                       })()}
                     </div>
 
-                    {/* Next Control Date on Thermal Receipt */}
-                    {resolvedControlDate && (
-                      <div className="py-1.5 border-b border-dashed border-slate-400 dark:border-slate-700 text-[10px] text-center">
-                        <div className="font-bold text-sky-700 dark:text-sky-400">
-                          Jadwal Kontrol Selanjutnya:
-                        </div>
-                        <div className="font-bold text-slate-900 dark:text-white">
-                          {formatDate(resolvedControlDate)}
-                        </div>
-                      </div>
-                    )}
-
                     {/* Notes on Thermal Receipt */}
                     {receiptNote && (
                       <div className="py-1.5 border-b border-dashed border-slate-400 dark:border-slate-700 text-[10px] space-y-0.5">
@@ -940,7 +942,10 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
                   </label>
                   <Input
                     value={customNote}
-                    onChange={(e) => setCustomNote(e.target.value)}
+                    onChange={(e) => {
+                      setIsCustomNoteEdited(true);
+                      setCustomNote(e.target.value);
+                    }}
                     placeholder="Contoh: Jadwal kontrol lepas jahitan tanggal 21 Oktober 2026..."
                     className="text-xs h-8"
                   />

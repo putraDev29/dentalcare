@@ -140,7 +140,7 @@ class BillingController extends Controller
         $validated = $request->validate([
             'invoiceId' => 'required|string',
             'paymentMethod' => 'required|string',
-            'amount' => 'required|numeric|min:1',
+            'amount' => 'required|numeric|min:0',
             'cashierName' => 'nullable|string',
             'paymentType' => 'nullable|string',
             'notes' => 'nullable|string',

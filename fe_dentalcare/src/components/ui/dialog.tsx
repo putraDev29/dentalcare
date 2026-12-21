@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +34,12 @@ export function Dialog({
   children,
   className,
 }: DialogProps) {
+  const [mounted, setMounted] = React.useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onOpenChange(false);
@@ -47,7 +54,7 @@ export function Dialog({
     };
   }, [open, onOpenChange]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
   const hasDialogContent = React.Children.toArray(children).some(
     (child: any) =>
@@ -55,9 +62,9 @@ export function Dialog({
       child?.type?.displayName === "DialogContent"
   );
 
-  return (
+  return createPortal(
     <DialogContext.Provider value={{ open, onOpenChange }}>
-      <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain">
+      <div className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain">
         {/* Backdrop */}
         <div
           className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs transition-opacity animate-in fade-in"
@@ -107,7 +114,8 @@ export function Dialog({
           )}
         </div>
       </div>
-    </DialogContext.Provider>
+    </DialogContext.Provider>,
+    document.body
   );
 }
 

@@ -221,12 +221,12 @@ export function generateInvoicePdf(invoice: Invoice, options?: InvoicePdfOptions
 
   // 5. Financial Summary (Right-aligned Box)
   curY += 2;
-  const summaryW = 60;
+  const summaryW = 84;
   const summaryX = margin + contentWidth - summaryW;
 
   const addSummaryRow = (label: string, value: string, isBold = false, color = [15, 23, 42]) => {
     doc.setFont("helvetica", isBold ? "bold" : "normal");
-    doc.setFontSize(isBold ? 8.5 : 7.5);
+    doc.setFontSize(isBold ? 8 : 7.5);
     doc.setTextColor(color[0], color[1], color[2]);
     doc.text(label, summaryX, curY);
     doc.text(value, margin + contentWidth - 2, curY, { align: "right" });
@@ -294,21 +294,6 @@ export function generateInvoicePdf(invoice: Invoice, options?: InvoicePdfOptions
     doc.setTextColor(51, 65, 85);
     doc.text(noteLines, margin + 3, curY + 4.5);
     curY += noteBoxH + 2;
-  }
-
-  // Optional Next Control Date Box
-  const controlDate = (options?.nextControlDate ?? invoice.nextControlDate ?? "").trim();
-  if (controlDate) {
-    curY += 2;
-    doc.setFillColor(240, 249, 255);
-    doc.setDrawColor(14, 165, 233);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(margin, curY, contentWidth, 9, 1.5, 1.5, "FD");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    doc.setTextColor(3, 105, 161);
-    doc.text(`Jadwal Kontrol Selanjutnya: ${formatDate(controlDate)}`, pageWidth / 2, curY + 5.8, { align: "center" });
-    curY += 11;
   }
 
   // 6. Guarantee & Thank You Footer

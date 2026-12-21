@@ -138,12 +138,12 @@ export default function BillingPage() {
     const tendered = Number(tenderedInput) || amountToPay;
     const change = Math.max(0, tendered - amountToPay);
 
-    if (amountToPay <= 0) {
+    if (amountToPay <= 0 && remaining > 0) {
       toast.error("Nominal pembayaran harus lebih besar dari Rp 0!");
       return;
     }
 
-    if (isDp && amountToPay >= remaining) {
+    if (isDp && remaining > 0 && amountToPay >= remaining) {
       toast.error("Nominal DP tidak boleh melebihi atau sama dengan total sisa tagihan! Gunakan opsi Pelunasan Penuh.");
       return;
     }
@@ -728,7 +728,9 @@ export default function BillingPage() {
             )}
 
             {/* PAYMENT OPTIONS (If Invoice not yet fully settled) */}
-            {selectedInvoice.balanceAmount > 0 && (
+            {selectedInvoice.balanceAmount > 0 && (() => {
+              const { remaining: effectiveRemaining } = getPaymentTotals(selectedInvoice, discountInput);
+              return (
               <div className="space-y-3 pt-1 border-t border-slate-100 dark:border-slate-800">
                 {/* Mode Selector: If NO previous payment, allow selecting DP vs Full. If DP already paid, default to Settlement! */}
                 {selectedInvoice.paidAmount === 0 ? (
@@ -741,8 +743,8 @@ export default function BillingPage() {
                         type="button"
                         onClick={() => {
                           setPaymentMode("full");
-                          setDpInput(selectedInvoice.balanceAmount);
-                          setTenderedInput(selectedInvoice.balanceAmount);
+                          setDpInput(effectiveRemaining);
+                          setTenderedInput(effectiveRemaining);
                         }}
                         className={`flex items-center gap-2 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                           paymentMode === "full"
@@ -754,7 +756,7 @@ export default function BillingPage() {
                         <div>
                           <p className="font-bold">1. Bayar Lunas (100%)</p>
                           <p className="text-[10px] text-slate-500">
-                            {formatCurrency(selectedInvoice.balanceAmount)}
+                            {formatCurrency(effectiveRemaining)}
                           </p>
                         </div>
                       </button>
@@ -763,8 +765,8 @@ export default function BillingPage() {
                         type="button"
                         onClick={() => {
                           setPaymentMode("dp");
-                          const defaultDp = Math.round((selectedInvoice.balanceAmount * 0.3) / 50000) * 50000 || 500000;
-                          const targetDp = Math.min(selectedInvoice.balanceAmount - 10000, defaultDp);
+                          const defaultDp = Math.round((effectiveRemaining * 0.3) / 50000) * 50000 || 500000;
+                          const targetDp = Math.max(0, Math.min(effectiveRemaining - 10000, defaultDp));
                           setDpInput(targetDp);
                           setTenderedInput(targetDp);
                         }}
@@ -791,7 +793,7 @@ export default function BillingPage() {
                       <span>Mode Pembayaran: <strong>Pelunasan Sisa Tagihan (Setelah DP)</strong></span>
                     </div>
                     <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
-                      {formatCurrency(selectedInvoice.balanceAmount)}
+                      {formatCurrency(effectiveRemaining)}
                     </span>
                   </div>
                 )}
@@ -806,7 +808,7 @@ export default function BillingPage() {
                       {/* Quick Percentage Presets */}
                       <div className="flex items-center gap-1">
                         {[0.2, 0.3, 0.5].map((pct) => {
-                          const val = Math.round((selectedInvoice.balanceAmount * pct) / 10000) * 10000;
+                          const val = Math.round((effectiveRemaining * pct) / 10000) * 10000;
                           return (
                             <button
                               key={pct}
@@ -847,7 +849,7 @@ export default function BillingPage() {
                     <div className="flex justify-between items-center text-[11px] pt-1 border-t border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300">
                       <span>Sisa yang akan dilunasi saat kontrol berikutnya:</span>
                       <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
-                        {formatCurrency(Math.max(0, selectedInvoice.balanceAmount - (dpInput || 0)))}
+                        {formatCurrency(Math.max(0, effectiveRemaining - (dpInput || 0)))}
                       </span>
                     </div>
                   </div>
@@ -887,7 +889,7 @@ export default function BillingPage() {
 
                 {/* Input Uang Diterima & Kalkulasi Kembalian Pasien */}
                 {(() => {
-                  const activePayAmount = paymentMode === "dp" ? (dpInput || 0) : selectedInvoice.balanceAmount;
+                  const activePayAmount = paymentMode === "dp" ? (dpInput || 0) : effectiveRemaining;
                   const activeTendered = Number(tenderedInput) || 0;
                   const activeChange = Math.max(0, activeTendered - activePayAmount);
                   const isUnder = activeTendered < activePayAmount;
@@ -1047,7 +1049,7 @@ export default function BillingPage() {
                     disabled={
                       paying ||
                       (tenderedInput || 0) <
-                        (paymentMode === "dp" ? (dpInput || 0) : selectedInvoice.balanceAmount)
+                        (paymentMode === "dp" ? (dpInput || 0) : effectiveRemaining)
                     }
                     onClick={handleProcessPayment}
                   >
@@ -1055,12 +1057,13 @@ export default function BillingPage() {
                     <span>
                       {paymentMode === "dp"
                         ? `Konfirmasi Pembayaran DP (${formatCurrency(dpInput || 0)})`
-                        : `Konfirmasi Pelunasan Sisa (${formatCurrency(selectedInvoice.balanceAmount)})`}
+                        : `Konfirmasi Pelunasan Sisa (${formatCurrency(effectiveRemaining)})`}
                     </span>
                   </Button>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* Quick Action Button for Already Settled Invoices */}
             {selectedInvoice.balanceAmount <= 0 && (
