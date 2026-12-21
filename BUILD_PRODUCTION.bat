@@ -42,9 +42,8 @@ if not exist ".env" (
 echo       - Memeriksa migrasi database...
 call php artisan migrate --force
 
-echo       - Memastikan Master Data ICD-10 dan Dental terpasang...
-call php artisan db:seed --class=DentalDiagnosisSeeder --force
-call php artisan db:seed --force
+echo       - Melewati seeding data dummy (database client sudah tersedia)...
+:: Catatan: Jangan jalankan "php artisan db:seed --force" di server client agar data dummy tidak masuk ke database produksi.
 
 echo.
 :: -----------------------------------------------------------------
