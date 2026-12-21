@@ -50,11 +50,15 @@ class EncounterController extends Controller
         $doctor = Doctor::find($doctorId) ?: Doctor::first();
 
         $id = $request->input('id');
-        if (!$id) {
-            $count = Encounter::count() + 1;
-            $id = 'ENC-' . str_pad((string)$count, 3, '0', STR_PAD_LEFT);
+        if (!$id || Encounter::where('id', $id)->exists()) {
+            do {
+                $id = 'ENC-' . strtoupper(Str::random(8));
+            } while (Encounter::where('id', $id)->exists());
         }
-        $encounterNumber = $request->input('encounterNumber') ?: ('ENC-' . date('Y') . '-' . str_pad((string)(Encounter::count() + 1), 4, '0', STR_PAD_LEFT));
+        $encounterNumber = $request->input('encounterNumber');
+        if (!$encounterNumber || Encounter::where('encounter_number', $encounterNumber)->exists()) {
+            $encounterNumber = $this->nextUniqueNumber(Encounter::class, 'encounter_number', 'ENC-' . date('Y') . '-', 4);
+        }
 
         $visitDate = $request->input('visitDate') ?: $request->input('visit_date', date('Y-m-d'));
         $createdAt = $request->input('createdAt') ?: $request->input('created_at') ?: ($visitDate . ' ' . date('H:i:s'));
@@ -144,8 +148,10 @@ class EncounterController extends Controller
             $doctorId = $request->input('doctorId', 'DOC-001');
             $doctor = Doctor::find($doctorId) ?: Doctor::first();
 
-            $count = Encounter::count() + 1;
-            $encounterNumber = $request->input('encounterNumber') ?: ('ENC-' . date('Y') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT));
+            $encounterNumber = $request->input('encounterNumber');
+            if (!$encounterNumber || Encounter::where('encounter_number', $encounterNumber)->exists()) {
+                $encounterNumber = $this->nextUniqueNumber(Encounter::class, 'encounter_number', 'ENC-' . date('Y') . '-', 4);
+            }
             $visitDateVal = $visitDate ?: date('Y-m-d');
             $createdAt = $request->input('createdAt') ?: $request->input('created_at') ?: ($visitDateVal . ' ' . date('H:i:s'));
             $doctorName = $request->input('doctorName') ?: ($doctor ? $doctor->name : 'drg. Jihan Pratama');
@@ -456,8 +462,7 @@ class EncounterController extends Controller
                 'status' => $status,
             ]);
         } else {
-            $count = Invoice::count() + 1;
-            $invoiceNumber = 'INV-' . date('Ym') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT);
+            $invoiceNumber = $this->nextUniqueNumber(Invoice::class, 'invoice_number', 'INV-' . date('Ym') . '-', 4);
             Invoice::create([
                 'id' => 'INV-' . strtoupper(Str::random(6)),
                 'facility_id' => $encounter->facility_id ?: 'FAC-001',
@@ -485,6 +490,28 @@ class EncounterController extends Controller
                 ]] : [],
             ]);
         }
+    }
+
+    /**
+     * Generate the next sequential number guaranteed not to collide with existing rows.
+     */
+    private function nextUniqueNumber(string $modelClass, string $column, string $prefix, int $padLength = 4): string
+    {
+        $seq = $modelClass::count() + 1;
+        $latest = $modelClass::where($column, 'like', $prefix . '%')
+            ->orderByDesc($column)
+            ->value($column);
+
+        if ($latest && preg_match('/(\d+)$/', $latest, $matches)) {
+            $seq = max($seq, ((int) $matches[1]) + 1);
+        }
+
+        do {
+            $candidate = $prefix . str_pad((string) $seq, $padLength, '0', STR_PAD_LEFT);
+            $seq++;
+        } while ($modelClass::where($column, $candidate)->exists());
+
+        return $candidate;
     }
 }
 
