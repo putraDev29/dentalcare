@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Patient;
 use App\Models\Encounter;
 use App\Models\Appointment;
+use App\Support\IdGenerator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -155,9 +156,13 @@ class PatientController extends Controller
             'chronicDiseases' => 'nullable|array',
         ]);
 
-        $count = Patient::count() + 1;
-        $mrn = 'RM-' . date('Y') . '-' . str_pad((string)$count, 6, '0', STR_PAD_LEFT);
-        $id = 'PAT-' . str_pad((string)$count, 3, '0', STR_PAD_LEFT);
+        $year = date('Y');
+        $seq = IdGenerator::nextSequence([
+            [Patient::class, 'id', 'PAT-', 3],
+            [Patient::class, 'medical_record_number', 'RM-' . $year . '-', 6],
+        ]);
+        $mrn = IdGenerator::format('RM-' . $year . '-', $seq, 6);
+        $id = IdGenerator::format('PAT-', $seq, 3);
 
         $patient = Patient::create([
             'id' => $id,
@@ -255,11 +260,15 @@ class PatientController extends Controller
                 'status' => 'scheduled',
             ]);
         } else {
-            $count = Appointment::count() + 1;
+            $year = date('Y');
+            $seq = IdGenerator::nextSequence([
+                [Appointment::class, 'id', 'APT-', 3],
+                [Appointment::class, 'appointment_number', 'APT-' . $year . '-', 4],
+            ]);
             Appointment::create([
-                'id' => 'APT-' . str_pad((string)$count, 3, '0', STR_PAD_LEFT),
+                'id' => IdGenerator::format('APT-', $seq, 3),
                 'facility_id' => 'FAC-001',
-                'appointment_number' => 'APT-' . date('Y') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT),
+                'appointment_number' => IdGenerator::format('APT-' . $year . '-', $seq, 4),
                 'patient_id' => $patient->id,
                 'patient_name' => $patient->name,
                 'patient_mrn' => $patient->medical_record_number,
@@ -278,7 +287,7 @@ class PatientController extends Controller
                 'visit_type' => 'control',
                 'complaint' => $notes,
                 'status' => 'scheduled',
-                'queue_number' => 'DEN-' . str_pad((string)$count, 3, '0', STR_PAD_LEFT),
+                'queue_number' => IdGenerator::format('DEN-', $seq, 3),
                 'notes' => $notes,
             ]);
         }

@@ -35,6 +35,13 @@ import { useAuthStore } from "@/features/auth/auth-store";
 export default function BillingPage() {
   const currentUser = useAuthStore((s) => s.currentUser);
   const activeCashierName = currentUser?.name || "Kasir Dental Care";
+  const getActiveCashierName = () => {
+    try {
+      const saved = localStorage.getItem("dentalcare_receipt_cashier_name");
+      if (saved !== null) return saved.trim() || activeCashierName;
+    } catch {}
+    return "Risqia";
+  };
   const { invoices, recordPayment, createInvoice, deleteInvoice } = useBilling();
   const { data: patientsData } = usePatients({ perPage: 100 });
   const patients = patientsData?.data || [];
@@ -168,7 +175,7 @@ export default function BillingPage() {
         selectedInvoice.id,
         paymentMethod,
         amountToPay,
-        activeCashierName,
+        getActiveCashierName() || activeCashierName,
         typeParam,
         paymentNotes.trim() || defaultNote,
         tendered,
@@ -269,7 +276,7 @@ export default function BillingPage() {
         tax: 0,
         status: initialStatus,
         paymentMethod: newInvoiceForm.paymentMethod,
-        cashierName: activeCashierName,
+        cashierName: getActiveCashierName() || activeCashierName,
         paymentType: initialPaid > 0 ? "dp" : undefined,
         notes: newInvoiceForm.notes,
         tenderedAmount: dpTendered,

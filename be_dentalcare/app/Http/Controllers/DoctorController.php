@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Doctor;
+use App\Support\IdGenerator;
 use Illuminate\Http\Request;
 
 class DoctorController extends Controller
@@ -39,13 +40,16 @@ class DoctorController extends Controller
 
     public function store(Request $request)
     {
-        $count = Doctor::count() + 1;
-        $id = $request->input('id') ?: 'DOC-' . str_pad($count, 3, '0', STR_PAD_LEFT);
+        $seq = IdGenerator::nextSequence([
+            [Doctor::class, 'id', 'DOC-', 3],
+            [Doctor::class, 'employee_number', 'EMP-', 3],
+        ]);
+        $id = $request->input('id') ?: IdGenerator::format('DOC-', $seq, 3);
 
         $doctor = Doctor::create([
             'id' => $id,
             'facility_id' => $request->input('facilityId', 'FAC-001'),
-            'employee_number' => $request->input('employeeNumber') ?: 'EMP-' . str_pad($count, 3, '0', STR_PAD_LEFT),
+            'employee_number' => $request->input('employeeNumber') ?: IdGenerator::format('EMP-', $seq, 3),
             'name' => $request->input('name', 'Dokter Gigi'),
             'title' => $request->input('title', 'drg.'),
             'specialization' => $request->input('specialization', 'Dokter Gigi Umum'),

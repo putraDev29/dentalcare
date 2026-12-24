@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\IdGenerator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -118,7 +119,7 @@ class UserController extends Controller
         $employeeNum = $request->input('employeeNumber') ?: $request->input('employee_number');
         if (!$employeeNum) {
             $prefix = strtoupper(substr($roleMeta['code'], 0, 3));
-            $employeeNum = $prefix . '-' . str_pad((string)(User::count() + 1), 4, '0', STR_PAD_LEFT);
+            $employeeNum = IdGenerator::next(User::class, 'employee_number', $prefix . '-', 4);
         }
 
         $user = User::create([

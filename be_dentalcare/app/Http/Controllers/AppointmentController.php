@@ -6,6 +6,7 @@ use App\Models\Appointment;
 use App\Models\QueueItem;
 use App\Models\Patient;
 use App\Models\Doctor;
+use App\Support\IdGenerator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -56,10 +57,14 @@ class AppointmentController extends Controller
         $patient = Patient::findOrFail($validated['patientId']);
         $doctor = Doctor::findOrFail($validated['doctorId']);
 
-        $count = Appointment::count() + 1;
-        $id = 'APT-' . str_pad((string)$count, 3, '0', STR_PAD_LEFT);
-        $appointmentNumber = 'APT-' . date('Y') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT);
-        $queueNumber = 'DEN-' . str_pad((string)$count, 3, '0', STR_PAD_LEFT);
+        $year = date('Y');
+        $seq = IdGenerator::nextSequence([
+            [Appointment::class, 'id', 'APT-', 3],
+            [Appointment::class, 'appointment_number', 'APT-' . $year . '-', 4],
+        ]);
+        $id = IdGenerator::format('APT-', $seq, 3);
+        $appointmentNumber = IdGenerator::format('APT-' . $year . '-', $seq, 4);
+        $queueNumber = IdGenerator::format('DEN-', $seq, 3);
 
         $appointment = Appointment::create([
             'id' => $id,
@@ -89,7 +94,7 @@ class AppointmentController extends Controller
 
         // Auto create queue item for the clinic staff
         QueueItem::create([
-            'id' => 'QUE-' . str_pad((string)(QueueItem::count() + 1), 3, '0', STR_PAD_LEFT),
+            'id' => IdGenerator::next(QueueItem::class, 'id', 'QUE-', 3),
             'facility_id' => 'FAC-001',
             'queue_number' => $queueNumber,
             'appointment_id' => $appointment->id,

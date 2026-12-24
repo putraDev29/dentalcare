@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Prescription;
 use App\Models\Medicine;
 use App\Models\MedicineMutation;
+use App\Support\IdGenerator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -33,9 +34,13 @@ class PrescriptionController extends Controller
 
     public function store(Request $request)
     {
-        $count = Prescription::count() + 1;
-        $id = 'PRX-' . str_pad((string)$count, 3, '0', STR_PAD_LEFT);
-        $prescriptionNumber = 'RX-' . date('Y') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT);
+        $year = date('Y');
+        $seq = IdGenerator::nextSequence([
+            [Prescription::class, 'id', 'PRX-', 3],
+            [Prescription::class, 'prescription_number', 'RX-' . $year . '-', 4],
+        ]);
+        $id = IdGenerator::format('PRX-', $seq, 3);
+        $prescriptionNumber = IdGenerator::format('RX-' . $year . '-', $seq, 4);
 
         $prescription = Prescription::create([
             'id' => $id,

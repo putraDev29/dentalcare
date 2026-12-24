@@ -43,6 +43,9 @@ interface PaymentReceiptModalProps {
   invoice: Invoice | null;
 }
 
+const RECEIPT_CASHIER_NAME_KEY = "dentalcare_receipt_cashier_name";
+const DEFAULT_RECEIPT_CASHIER_NAME = "Risqia";
+
 export function PaymentReceiptModal({
   open,
   onOpenChange,
@@ -57,6 +60,7 @@ export function PaymentReceiptModal({
   const [customPhone, setCustomPhone] = React.useState("");
   const [customNote, setCustomNote] = React.useState("");
   const [isCustomNoteEdited, setIsCustomNoteEdited] = React.useState(false);
+  const [receiptCashierName, setReceiptCashierName] = React.useState(DEFAULT_RECEIPT_CASHIER_NAME);
   const [waMessage, setWaMessage] = React.useState("");
   const [isWaMessageEdited, setIsWaMessageEdited] = React.useState(false);
   const [fetchedControlDate, setFetchedControlDate] = React.useState<string | null>(null);
@@ -127,6 +131,12 @@ export function PaymentReceiptModal({
           ? `Jadwal kontrol selanjutnya: ${formatDate(invoice.nextControlDate)}`
           : ""
       );
+      try {
+        const savedCashier = localStorage.getItem(RECEIPT_CASHIER_NAME_KEY);
+        setReceiptCashierName(savedCashier !== null ? savedCashier : DEFAULT_RECEIPT_CASHIER_NAME);
+      } catch {
+        setReceiptCashierName(DEFAULT_RECEIPT_CASHIER_NAME);
+      }
     }
   }, [open, invoice?.id, invoice?.nextControlDate]);
 
@@ -142,7 +152,7 @@ export function PaymentReceiptModal({
     if (open && invoice && !isWaMessageEdited) {
       setWaMessage(buildMsgRef.current());
     }
-  }, [open, invoice, customNote, patientData, fetchedControlDate, isWaMessageEdited]);
+  }, [open, invoice, customNote, receiptCashierName, patientData, fetchedControlDate, isWaMessageEdited]);
 
   if (!invoice) return null;
 
@@ -197,7 +207,11 @@ export function PaymentReceiptModal({
     }
   })();
 
-  const cashierName = latestTransaction?.cashierName || currentUser?.name || "Kasir Dental Care";
+  const cashierName =
+    receiptCashierName.trim() ||
+    latestTransaction?.cashierName ||
+    currentUser?.name ||
+    "Kasir Dental Care";
   const transactionTime = latestTransaction?.paidAt
     ? new Date(latestTransaction.paidAt).toLocaleTimeString("id-ID", {
         hour: "2-digit",
@@ -555,20 +569,39 @@ _Simpan pesan ini sebagai bukti pembayaran dan transaksi kasir yang sah._`;
                   </div>
                 </div>
 
-                {/* Optional Custom Note for Receipt & PDF */}
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Catatan pada Nota (Opsional):
-                  </label>
-                  <Input
-                    value={customNote}
-                    onChange={(e) => {
-                      setIsCustomNoteEdited(true);
-                      setCustomNote(e.target.value);
-                    }}
-                    placeholder="Contoh: Jadwal kontrol lepas jahitan tanggal 21 Oktober 2026..."
-                    className="text-xs h-8"
-                  />
+                {/* Cashier Name & Optional Custom Note for Receipt & PDF */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Nama Kasir di Nota:
+                    </label>
+                    <Input
+                      value={receiptCashierName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setReceiptCashierName(val);
+                        try {
+                          localStorage.setItem(RECEIPT_CASHIER_NAME_KEY, val);
+                        } catch {}
+                      }}
+                      placeholder={latestTransaction?.cashierName || currentUser?.name || "Kasir Dental Care"}
+                      className="text-xs h-8"
+                    />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Catatan pada Nota (Opsional):
+                    </label>
+                    <Input
+                      value={customNote}
+                      onChange={(e) => {
+                        setIsCustomNoteEdited(true);
+                        setCustomNote(e.target.value);
+                      }}
+                      placeholder="Contoh: Jadwal kontrol lepas jahitan tanggal 21 Oktober 2026..."
+                      className="text-xs h-8"
+                    />
+                  </div>
                 </div>
 
                 {/* Printable Receipt Card - Optimized for 58mm Thermal Printer */}

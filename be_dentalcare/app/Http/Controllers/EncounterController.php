@@ -9,7 +9,9 @@ use App\Models\Medicine;
 use App\Models\MedicineMutation;
 use App\Models\Prescription;
 use App\Models\Invoice;
+use App\Support\IdGenerator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class EncounterController extends Controller
@@ -67,73 +69,81 @@ class EncounterController extends Controller
         $isPaid = $request->boolean('isPaid') || $status === 'completed';
         $deductStock = $request->input('deductStock') !== false;
 
-        $encounter = Encounter::create([
-            'id' => $id,
-            'facility_id' => $request->input('facilityId', 'FAC-001'),
-            'encounter_number' => $encounterNumber,
-            'patient_id' => $patient ? $patient->id : ($patientId ?: 'PAT-001'),
-            'patient_name' => $patient ? $patient->name : $request->input('patientName', 'Pasien Dental'),
-            'patient_mrn' => $patient ? $patient->medical_record_number : $request->input('patientMrn', 'RM-2026-000001'),
-            'patient_gender' => $patient ? $patient->gender : $request->input('patientGender', 'male'),
-            'patient_birth_date' => $patient ? $patient->birth_date : $request->input('patientBirthDate', '1990-01-01'),
-            'patient_blood_type' => $patient ? $patient->blood_type : $request->input('patientBloodType'),
-            'patient_allergies' => $patient ? $patient->allergies : $request->input('patientAllergies', []),
-            'doctor_id' => $doctor ? $doctor->id : $doctorId,
-            'doctor_name' => $doctorName,
-            'department_id' => $doctor ? $doctor->department_id : 'DEP-001',
-            'department_name' => $doctor ? $doctor->department_name : 'Poli Gigi Umum',
-            'appointment_id' => $request->input('appointmentId'),
-            'visit_date' => $visitDate,
-            'visit_type' => $request->input('visitType', 'routine_checkup'),
-            'status' => $status,
-            'anamnesis' => $request->input('anamnesis'),
-            'vital_signs' => $request->input('vitalSigns'),
-            'physical_exam' => $request->input('physicalExam'),
-            'odontogram' => $request->input('odontogram'),
-            'diagnoses' => $request->input('diagnoses', []),
-            'procedures' => $request->input('procedures', []),
-            'follow_up_plan' => $request->input('followUpPlan') ?: [
-                'prescriptions' => $request->input('prescriptions', []),
-                'dentalNotes' => $request->input('dentalNotes'),
-                'nextControlDate' => $request->input('nextControlDate'),
-            ],
-            'created_at' => $createdAt,
-            'updated_at' => $createdAt,
-        ]);
-
-        // Process Prescriptions and deduct medicine stock
-        $prescriptions = $request->input('prescriptions', []);
-        if (!empty($prescriptions)) {
-            $this->processPrescriptions($encounter, $prescriptions, $deductStock, $isPaid);
-        } else {
-            $this->syncInvoiceForEncounter($encounter, $isPaid);
-        }
-
-        // Sync queue item to completed if any
-        if ($encounter->patient_id) {
-            \App\Models\QueueItem::where('patient_id', $encounter->patient_id)
-                ->whereIn('status', ['waiting', 'called', 'in_progress'])
-                ->update([
-                    'encounter_id' => $encounter->id,
-                    'status' => 'completed',
-                ]);
-        }
-
-        // Sync next control date to patient
-        $controlDate = $encounter->follow_up_plan['nextControlDate'] ?? null;
-        if ($controlDate && $encounter->patient_id) {
-            \App\Models\Patient::where('id', $encounter->patient_id)->update([
-                'next_control_date' => $controlDate,
-                'control_doctor' => $encounter->doctor_name,
-                'control_notes' => $encounter->follow_up_plan['dentalNotes'] ?? null,
+        $encounter = DB::transaction(function () use (
+            $request, $id, $encounterNumber, $patient, $patientId, $doctor, $doctorId,
+            $doctorName, $visitDate, $createdAt, $status, $deductStock, $isPaid
+        ) {
+            $encounter = Encounter::create([
+                'id' => $id,
+                'facility_id' => $request->input('facilityId', 'FAC-001'),
+                'encounter_number' => $encounterNumber,
+                'patient_id' => $patient ? $patient->id : ($patientId ?: 'PAT-001'),
+                'patient_name' => $patient ? $patient->name : $request->input('patientName', 'Pasien Dental'),
+                'patient_mrn' => $patient ? $patient->medical_record_number : $request->input('patientMrn', 'RM-2026-000001'),
+                'patient_gender' => $patient ? $patient->gender : $request->input('patientGender', 'male'),
+                'patient_birth_date' => $patient ? $patient->birth_date : $request->input('patientBirthDate', '1990-01-01'),
+                'patient_blood_type' => $patient ? $patient->blood_type : $request->input('patientBloodType'),
+                'patient_allergies' => $patient ? $patient->allergies : $request->input('patientAllergies', []),
+                'doctor_id' => $doctor ? $doctor->id : $doctorId,
+                'doctor_name' => $doctorName,
+                'department_id' => $doctor ? $doctor->department_id : 'DEP-001',
+                'department_name' => $doctor ? $doctor->department_name : 'Poli Gigi Umum',
+                'appointment_id' => $request->input('appointmentId'),
+                'visit_date' => $visitDate,
+                'visit_type' => $request->input('visitType', 'routine_checkup'),
+                'status' => $status,
+                'anamnesis' => $request->input('anamnesis'),
+                'vital_signs' => $request->input('vitalSigns'),
+                'physical_exam' => $request->input('physicalExam'),
+                'odontogram' => $request->input('odontogram'),
+                'diagnoses' => $request->input('diagnoses', []),
+                'procedures' => $request->input('procedures', []),
+                'follow_up_plan' => $request->input('followUpPlan') ?: [
+                    'prescriptions' => $request->input('prescriptions', []),
+                    'dentalNotes' => $request->input('dentalNotes'),
+                    'nextControlDate' => $request->input('nextControlDate'),
+                ],
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
             ]);
-        }
+
+            // Process Prescriptions and deduct medicine stock
+            $prescriptions = $request->input('prescriptions', []);
+            if (!empty($prescriptions)) {
+                $this->processPrescriptions($encounter, $prescriptions, $deductStock, $isPaid);
+            } else {
+                $this->syncInvoiceForEncounter($encounter, $isPaid);
+            }
+
+            // Sync queue item to completed if any
+            if ($encounter->patient_id) {
+                \App\Models\QueueItem::where('patient_id', $encounter->patient_id)
+                    ->whereIn('status', ['waiting', 'called', 'in_progress'])
+                    ->update([
+                        'encounter_id' => $encounter->id,
+                        'status' => 'completed',
+                    ]);
+            }
+
+            // Sync next control date to patient
+            $controlDate = $encounter->follow_up_plan['nextControlDate'] ?? null;
+            if ($controlDate && $encounter->patient_id) {
+                \App\Models\Patient::where('id', $encounter->patient_id)->update([
+                    'next_control_date' => $controlDate,
+                    'control_doctor' => $encounter->doctor_name,
+                    'control_notes' => $encounter->follow_up_plan['dentalNotes'] ?? null,
+                ]);
+            }
+
+            return $encounter;
+        });
 
         return response()->json($encounter, 201);
     }
 
     public function update(Request $request, $id)
     {
+        return DB::transaction(function () use ($request, $id) {
         $encounter = Encounter::find($id);
 
         $visitDate = $request->input('visitDate') ?: $request->input('visit_date');
@@ -279,6 +289,7 @@ class EncounterController extends Controller
         }
 
         return response()->json($encounter);
+        });
     }
 
     /**
@@ -366,9 +377,13 @@ class EncounterController extends Controller
                 'notes' => $encounter->follow_up_plan['dentalNotes'] ?? 'Resep dari pemeriksaan dental',
             ]);
         } else {
-            $count = Prescription::count() + 1;
-            $prxId = 'PRX-' . str_pad((string)$count, 3, '0', STR_PAD_LEFT);
-            $rxNumber = 'RX-' . date('Y') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT);
+            $year = date('Y');
+            $seq = IdGenerator::nextSequence([
+                [Prescription::class, 'id', 'PRX-', 3],
+                [Prescription::class, 'prescription_number', 'RX-' . $year . '-', 4],
+            ]);
+            $prxId = IdGenerator::format('PRX-', $seq, 3);
+            $rxNumber = IdGenerator::format('RX-' . $year . '-', $seq, 4);
 
             Prescription::create([
                 'id' => $prxId,
@@ -497,21 +512,7 @@ class EncounterController extends Controller
      */
     private function nextUniqueNumber(string $modelClass, string $column, string $prefix, int $padLength = 4): string
     {
-        $seq = $modelClass::count() + 1;
-        $latest = $modelClass::where($column, 'like', $prefix . '%')
-            ->orderByDesc($column)
-            ->value($column);
-
-        if ($latest && preg_match('/(\d+)$/', $latest, $matches)) {
-            $seq = max($seq, ((int) $matches[1]) + 1);
-        }
-
-        do {
-            $candidate = $prefix . str_pad((string) $seq, $padLength, '0', STR_PAD_LEFT);
-            $seq++;
-        } while ($modelClass::where($column, $candidate)->exists());
-
-        return $candidate;
+        return IdGenerator::next($modelClass, $column, $prefix, $padLength);
     }
 }
 
